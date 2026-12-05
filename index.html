@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>手書きメモ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+        background: #f1f5f9;
+        color: #1e293b;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .hidden { display: none !important; }
+    header.top {
+        position: sticky; top: 0; z-index: 20;
+        display: flex; align-items: center; gap: 10px;
+        background: rgba(255,255,255,.95);
+        border-bottom: 1px solid #e2e8f0;
+        padding: 10px 14px;
+    }
+    .app-title { font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .app-title i { color: #059669; }
+    .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .sync-status { font-size: 12px; color: #64748b; white-space: nowrap; }
+    button { font-family: inherit; cursor: pointer; }
+    .btn {
+        border: 2px solid #e2e8f0; background: #fff; color: #334155;
+        border-radius: 12px; padding: 8px 14px; font-size: 14px; font-weight: 700;
+    }
+    .btn:active { transform: scale(.97); }
+    .btn-primary { background: #059669; border-color: #059669; color: #fff; }
+    .btn-primary:hover { background: #047857; }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
+    #memoGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 14px; }
+    .memo-card {
+        background: #fff; border: 2px solid #e2e8f0; border-radius: 16px;
+        padding: 10px; cursor: pointer; transition: box-shadow .15s, transform .15s;
+    }
+    .memo-card:hover { box-shadow: 0 8px 20px rgba(15,23,42,.10); transform: translateY(-1px); }
+    .memo-card canvas.thumb {
+        width: 100%; height: auto; display: block;
+        border: 1px solid #e2e8f0; border-radius: 8px; background: #fff;
+    }
+    .memo-meta { padding-top: 8px; }
+    .memo-title-row { display: flex; align-items: center; gap: 4px; }
+    .memo-title { flex: 1; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .memo-title-input { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; border: 2px solid #f59e0b; border-radius: 8px; padding: 3px 6px; }
+    .icon-btn {
+        border: none; background: #f1f5f9; color: #64748b; border-radius: 8px;
+        width: 28px; height: 28px; font-size: 12px; flex: none;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .icon-btn:hover { background: #e2e8f0; color: #334155; }
+    .icon-btn.del:hover { background: #ffe4e6; color: #e11d48; }
+    .memo-date { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+    #emptyMsg { text-align: center; color: #94a3b8; font-size: 15px; padding: 48px 0; }
+
+    /* ===== 編集画面 ===== */
+    #view-editor { display: flex; flex-direction: column; height: 100dvh; }
+    #memoTitleInput {
+        flex: 1; min-width: 0; font-size: 16px; font-weight: 700; color: #1e293b;
+        border: 2px solid transparent; border-radius: 10px; padding: 6px 10px; background: transparent;
+    }
+    #memoTitleInput:focus { outline: none; border-color: #f59e0b; background: #fff; }
+    .paper-wrap {
+        flex: 1; overflow: auto; background: #d8dee7;
+        display: flex; align-items: flex-start; justify-content: center;
+        padding: 18px 10px;
+    }
+    .paper {
+        position: relative; flex: none;
+        width: min(94vw, 600px);
+        aspect-ratio: 1 / 1.3;
+        background: #fff; border-radius: 4px;
+        box-shadow: 0 10px 30px rgba(15,23,42,.25);
+    }
+    @media (min-height: 700px) {
+        .paper { width: min(94vw, 600px, 118dvh); }
+    }
+    .paper canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #tegakiCanvas { z-index: 5; touch-action: pinch-zoom; }
+    #tegakiActiveCanvas { z-index: 6; pointer-events: none; }
+    .toolbar {
+        background: #fff; border-top: 1px solid #e2e8f0;
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    }
+    .tool-group { display: flex; align-items: center; gap: 6px; }
+    .tool-sep { width: 1px; align-self: stretch; background: #e2e8f0; margin: 2px 2px; }
+    .tool-btn {
+        border: 2px solid #e2e8f0; background: #f8fafc; color: #334155;
+        border-radius: 10px; padding: 7px 10px; font-size: 13px; font-weight: 700;
+        display: inline-flex; align-items: center; gap: 5px;
+    }
+    .tool-btn.on { border-color: #fbbf24; background: #fef3c7; color: #92400e; }
+    .color-btn {
+        width: 30px; height: 30px; border-radius: 9999px; border: 3px solid #e2e8f0; padding: 0; flex: none;
+    }
+    .color-btn.on { border-color: #fbbf24; box-shadow: 0 0 0 2px #fde68a; }
+
+    /* ===== 設定モーダル ===== */
+    .modal-overlay {
+        position: fixed; inset: 0; z-index: 50; background: rgba(15,23,42,.45);
+        display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-panel { background: #fff; border-radius: 18px; padding: 22px; width: min(94vw, 440px); box-shadow: 0 20px 50px rgba(15,23,42,.3); }
+    .modal-panel h2 { margin: 0 0 6px; font-size: 18px; }
+    .modal-panel p.note { margin: 0 0 14px; font-size: 13px; color: #64748b; line-height: 1.6; }
+    .modal-panel label { display: block; font-size: 13px; font-weight: 700; color: #475569; margin: 12px 0 5px; }
+    .modal-panel input[type="text"], .modal-panel input[type="password"] {
+        width: 100%; border: 2px solid #e2e8f0; border-radius: 10px; padding: 9px 11px; font-size: 14px;
+    }
+    .modal-panel input:focus { outline: none; border-color: #f59e0b; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<!-- ===== 画面1：一覧 ===== -->
+<div id="view-list">
+    <header class="top">
+        <div class="app-title"><i class="fas fa-pen-nib"></i>手書きメモ</div>
+        <div class="top-right">
+            <span class="sync-status"></span>
+            <button class="btn" id="settingsBtn"><i class="fas fa-cloud"></i> 設定</button>
+            <button class="btn btn-primary" id="newMemoBtn"><i class="fas fa-plus"></i> 新規</button>
+        </div>
+    </header>
+    <main>
+        <div id="memoGrid"></div>
+        <p id="emptyMsg" class="hidden">まだメモがありません。「＋ 新規」から作れます。</p>
+    </main>
+</div>
+
+<!-- ===== 画面2：編集 ===== -->
+<div id="view-editor" class="hidden">
+    <header class="top">
+        <button class="btn" id="backBtn"><i class="fas fa-arrow-left"></i> 一覧へ戻る</button>
+        <input type="text" id="memoTitleInput" placeholder="タイトル">
+        <span class="sync-status"></span>
+    </header>
+    <div class="paper-wrap" id="paperWrap">
+        <div class="paper" id="paper">
+            <canvas id="tegakiCanvas"></canvas>
+            <canvas id="tegakiActiveCanvas"></canvas>
+        </div>
+    </div>
+    <div class="toolbar">
+        <div class="tool-group">
+            <button class="color-btn tegaki-color-btn" data-color="#1e293b" style="background:#1e293b" title="黒"></button>
+            <button class="color-btn tegaki-color-btn" data-color="#2563eb" style="background:#2563eb" title="青"></button>
+            <button class="color-btn tegaki-color-btn" data-color="#dc2626" style="background:#dc2626" title="赤"></button>
+        </div>
+        <div class="tool-sep"></div>
+        <div class="tool-group">
+            <button class="tool-btn tegaki-width-btn" data-w="0.8">極細</button>
+            <button class="tool-btn tegaki-width-btn" data-w="1.5">細</button>
+            <button class="tool-btn tegaki-width-btn" data-w="3">中</button>
+            <button class="tool-btn tegaki-width-btn" data-w="5">太</button>
+        </div>
+        <div class="tool-sep"></div>
+        <div class="tool-group">
+            <button class="tool-btn" id="tegakiEraserBtn"><i class="fas fa-eraser"></i>消しゴム</button>
+            <button class="tool-btn" id="tegakiUndoBtn"><i class="fas fa-rotate-left"></i>戻る</button>
+            <button class="tool-btn" id="tegakiClearBtn"><i class="fas fa-trash"></i>全消し</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 設定モーダル ===== -->
+<div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-panel">
+        <h2><i class="fas fa-cloud" style="color:#059669"></i> クラウド同期の設定</h2>
+        <p class="note">School Assistの☁設定と同じ「URL」と「合言葉（トークン）」を入れると、手書きメモも同じ仕組みで同期されます。空欄のままなら、この端末の中だけに保存されます。</p>
+        <label for="cfgUrl">URL</label>
+        <input type="text" id="cfgUrl" placeholder="https://script.google.com/macros/s/…" autocomplete="off">
+        <label for="cfgToken">合言葉（トークン）</label>
+        <input type="password" id="cfgToken" placeholder="トークン" autocomplete="off">
+        <div class="modal-actions">
+            <button class="btn btn-primary" id="cfgSaveBtn">保存して同期</button>
+            <button class="btn" id="cfgClearBtn">設定を消す</button>
+            <button class="btn" id="cfgCloseBtn">閉じる</button>
+        </div>
+    </div>
+</div>
+
+<script>
+'use strict';
+// ===== 手書きメモアプリ =====
+// ストローク形式は School Assist の週案手書きと同一：
+//   { v:2, c:'#1e293b', w:<キャンバス幅で正規化した太さ>, pts:[[x,y,pressure],...] }（座標は 0..1 正規化）
+
+const MEMOS_KEY = 'tegaki_memos';
+const CONFIG_KEY = 'tegaki_config';
+const WIDTH_KEY = 'tegaki_hw_width';
+
+// ---------- 状態 ----------
+let memos = [];
+let currentMemo = null;
+let tegakiStrokes = [];      // 編集中メモの strokes への参照
+let pendingOpenId = null;
+
+// ---------- 小物 ----------
+function genId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function defaultTitle(d) { return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function formatUpdated(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ' 更新';
+}
+function normalizeMemo(m) {
+    if (!m || !m.id) return null;
+    return {
+        id: String(m.id),
+        title: (typeof m.title === 'string' && m.title) ? m.title : defaultTitle(new Date(m.createdAt || Date.now())),
+        strokes: Array.isArray(m.strokes) ? m.strokes : [],
+        createdAt: m.createdAt || m.updatedAt || new Date().toISOString(),
+        updatedAt: m.updatedAt || m.createdAt || new Date().toISOString()
+    };
+}
+
+// ---------- 保存（ローカル） ----------
+function loadMemos() {
+    try {
+        const arr = JSON.parse(localStorage.getItem(MEMOS_KEY) || '[]');
+        if (Array.isArray(arr)) return arr.map(normalizeMemo).filter(Boolean);
+    } catch (e) {}
+    return [];
+}
+function persistMemos() {
+    try { localStorage.setItem(MEMOS_KEY, JSON.stringify(memos)); } catch (e) {}
+}
+function sortMemos() {
+    memos.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+}
+function touchMemo(memo) {
+    memo.updatedAt = new Date().toISOString();
+    persistMemos();
+    scheduleCloudSave(memo);
+}
+
+// ---------- 設定（クラウド同期） ----------
+function loadConfig() {
+    try {
+        const cfg = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}');
+        return { url: cfg.url || '', token: cfg.token || '' };
+    } catch (e) { return { url: '', token: '' }; }
+}
+function saveConfig(cfg) {
+    if (cfg && cfg.url) localStorage.setItem(CONFIG_KEY, JSON.stringify({ url: cfg.url, token: cfg.token || '' }));
+    else localStorage.removeItem(CONFIG_KEY);
+}
+function setSyncStatus(msg) {
+    document.querySelectorAll('.sync-status').forEach(el => { el.textContent = msg; });
+}
+function refreshSyncStatusIdle() {
+    setSyncStatus(loadConfig().url ? '☁ 同期済み' : 'この端末に保存中');
+}
+
+// ---------- クラウド同期（GAS） ----------
+let cloudSaveTimer = null;
+function scheduleCloudSave(memo) {
+    if (!loadConfig().url || !memo) return;
+    setSyncStatus('☁ 同期中…');
+    if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(() => { cloudSaveTimer = null; pushMemo(memo); }, 2000);
+}
+async function pushMemo(memo) {
+    const cfg = loadConfig();
+    if (!cfg.url || !memo) return;
+    try {
+        const res = await fetch(cfg.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify({ token: cfg.token, action: 'hwSave', memo: { id: memo.id, title: memo.title, strokes: memo.strokes, updatedAt: memo.updatedAt } })
+        });
+        const data = await res.json().catch(() => null);
+        if (data && data.ok) setSyncStatus('☁ 同期済み');
+        else setSyncStatus('☁ 同期できませんでした');
+    } catch (e) {
+        setSyncStatus('☁ オフライン（端末内に保存中）');
+    }
+}
+async function deleteMemoRemote(id) {
+    const cfg = loadConfig();
+    if (!cfg.url) return;
+    try {
+        await fetch(cfg.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify({ token: cfg.token, action: 'hwDelete', id: id })
+        });
+    } catch (e) {}
+}
+async function syncFromCloud() {
+    const cfg = loadConfig();
+    if (!cfg.url) { refreshSyncStatusIdle(); return; }
+    setSyncStatus('☁ 同期中…');
+    try {
+        const listRes = await fetch(cfg.url + '?token=' + encodeURIComponent(cfg.token) + '&action=hwList');
+        const listData = await listRes.json();
+        if (!listData || !listData.ok) throw new Error('hwList failed');
+        const remote = Array.isArray(listData.memos) ? listData.memos : [];
+        const remoteIds = new Set(remote.map(m => m.id));
+        let changed = false;
+        for (const rm of remote) {
+            const local = memos.find(m => m.id === rm.id);
+            if (!local || (rm.updatedAt || '') > (local.updatedAt || '')) {
+                const getRes = await fetch(cfg.url + '?token=' + encodeURIComponent(cfg.token) + '&action=hwGet&id=' + encodeURIComponent(rm.id));
+                const getData = await getRes.json().catch(() => null);
+                if (getData && getData.ok && getData.memo) {
+                    const memo = normalizeMemo(getData.memo);
+                    if (memo) {
+                        if (local) memos[memos.indexOf(local)] = memo; else memos.push(memo);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        for (const m of memos.slice()) { if (!remoteIds.has(m.id)) pushMemo(m); }
+        if (changed) persistMemos();
+        sortMemos();
+        renderMemoList();
+        if (currentMemo) {
+            const fresh = memos.find(m => m.id === currentMemo.id);
+            if (fresh && fresh !== currentMemo) { currentMemo = fresh; tegakiStrokes = fresh.strokes; redrawTegaki(); }
+        }
+        setSyncStatus('☁ 同期済み');
+        if (pendingOpenId) {
+            const target = memos.find(m => m.id === pendingOpenId);
+            if (target) { pendingOpenId = null; openMemo(target.id); }
+        }
+    } catch (e) {
+        setSyncStatus('☁ オフライン（端末内に保存中）');
+    }
+}
+
+// ---------- 一覧 ----------
+function drawStrokeOn(ctx, st, canvas) {
+    if (!st || !Array.isArray(st.pts) || !st.pts.length) return;
+    if (st.v === 2) { hwFillStroke(ctx, st, canvas); return; }
+    // 旧形式（vなし）のフォールバック描画
+    ctx.strokeStyle = st.c || '#1e293b';
+    ctx.fillStyle = st.c || '#1e293b';
+    ctx.lineWidth = Math.max(1, (st.w || 0.004) * canvas.width);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const P = st.pts;
+    if (P.length === 1) {
+        ctx.beginPath();
+        ctx.arc(P[0][0] * canvas.width, P[0][1] * canvas.height, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+    ctx.beginPath();
+    ctx.moveTo(P[0][0] * canvas.width, P[0][1] * canvas.height);
+    if (P.length === 2) {
+        ctx.lineTo(P[1][0] * canvas.width, P[1][1] * canvas.height);
+    } else {
+        const e0 = hwSegEnd(P[0], P[1], canvas.width, canvas.height);
+        ctx.lineTo(e0[0] * canvas.width, e0[1] * canvas.height);
+        for (let i = 1; i < P.length - 1; i++) {
+            const ei = hwSegEnd(P[i], P[i + 1], canvas.width, canvas.height);
+            ctx.quadraticCurveTo(P[i][0] * canvas.width, P[i][1] * canvas.height, ei[0] * canvas.width, ei[1] * canvas.height);
+        }
+        ctx.lineTo(P[P.length - 1][0] * canvas.width, P[P.length - 1][1] * canvas.height);
+    }
+    ctx.stroke();
+}
+function renderMemoList() {
+    const grid = document.getElementById('memoGrid');
+    const empty = document.getElementById('emptyMsg');
+    if (!grid) return;
+    grid.innerHTML = '';
+    if (empty) empty.classList.toggle('hidden', memos.length > 0);
+    memos.forEach(memo => {
+        const card = document.createElement('div');
+        card.className = 'memo-card';
+        const thumb = document.createElement('canvas');
+        thumb.className = 'thumb';
+        thumb.width = 200;
+        thumb.height = 260;
+        card.appendChild(thumb);
+        const meta = document.createElement('div');
+        meta.className = 'memo-meta';
+        const row = document.createElement('div');
+        row.className = 'memo-title-row';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'memo-title';
+        titleEl.textContent = memo.title;
+        const renameBtn = document.createElement('button');
+        renameBtn.className = 'icon-btn';
+        renameBtn.title = 'タイトルを変更';
+        renameBtn.innerHTML = '<i class="fas fa-pen"></i>';
+        const delBtn = document.createElement('button');
+        delBtn.className = 'icon-btn del';
+        delBtn.title = '削除';
+        delBtn.innerHTML = '<i class="fas fa-trash"></i>';
+        row.appendChild(titleEl);
+        row.appendChild(renameBtn);
+        row.appendChild(delBtn);
+        meta.appendChild(row);
+        const dateEl = document.createElement('div');
+        dateEl.className = 'memo-date';
+        dateEl.textContent = formatUpdated(memo.updatedAt);
+        meta.appendChild(dateEl);
+        card.appendChild(meta);
+        grid.appendChild(card);
+
+        const tctx = thumb.getContext('2d');
+        if (tctx) {
+            tctx.fillStyle = '#ffffff';
+            tctx.fillRect(0, 0, thumb.width, thumb.height);
+            memo.strokes.forEach(st => drawStrokeOn(tctx, st, thumb));
+        }
+        card.addEventListener('click', () => openMemo(memo.id));
+        renameBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            startRenameTitle(memo, row, titleEl);
+        });
+        delBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            deleteMemo(memo.id);
+        });
+    });
+}
+function startRenameTitle(memo, row, titleEl) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'memo-title-input';
+    input.value = memo.title;
+    row.replaceChild(input, titleEl);
+    input.focus();
+    try { input.select(); } catch (e) {}
+    let done = false;
+    const commit = save => {
+        if (done) return;
+        done = true;
+        const v = input.value.trim();
+        if (save && v) { memo.title = v; touchMemo(memo); }
+        renderMemoList();
+    };
+    input.addEventListener('click', ev => ev.stopPropagation());
+    input.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') commit(true);
+        else if (ev.key === 'Escape') commit(false);
+    });
+    input.addEventListener('blur', () => commit(true));
+}
+function createMemo() {
+    const now = new Date();
+    const memo = { id: genId(), title: defaultTitle(now), strokes: [], createdAt: now.toISOString(), updatedAt: now.toISOString() };
+    memos.unshift(memo);
+    persistMemos();
+    return memo;
+}
+function deleteMemo(id) {
+    const memo = memos.find(m => m.id === id);
+    if (!memo) return;
+    if (!confirm('「' + memo.title + '」を削除しますか？')) return;
+    memos = memos.filter(m => m.id !== id);
+    persistMemos();
+    renderMemoList();
+    deleteMemoRemote(id);
+}
+
+// ---------- 編集画面 ----------
+function openMemo(id) {
+    const memo = memos.find(m => m.id === id);
+    if (!memo) return;
+    currentMemo = memo;
+    tegakiStrokes = memo.strokes;
+    document.getElementById('view-list').classList.add('hidden');
+    document.getElementById('view-editor').classList.remove('hidden');
+    const titleInput = document.getElementById('memoTitleInput');
+    if (titleInput) titleInput.value = memo.title;
+    refreshToolButtons();
+    requestAnimationFrame(() => { sizeTegakiCanvases(); });
+    sizeTegakiCanvases();
+}
+function closeMemo() {
+    currentMemo = null;
+    tegakiStrokes = [];
+    document.getElementById('view-editor').classList.add('hidden');
+    document.getElementById('view-list').classList.remove('hidden');
+    sortMemos();
+    renderMemoList();
+}
+function saveCurrentMemo() {
+    if (!currentMemo) return;
+    touchMemo(currentMemo);
+}
+
+// ---------- 設定モーダル ----------
+function openSettings() {
+    const cfg = loadConfig();
+    document.getElementById('cfgUrl').value = cfg.url;
+    document.getElementById('cfgToken').value = cfg.token;
+    document.getElementById('settingsModal').classList.remove('hidden');
+}
+function closeSettings() {
+    document.getElementById('settingsModal').classList.add('hidden');
+}
+
+// ===== 手書きエンジン（School Assist 週案手書き v2 エンジンを移植） =====
+let hwDrawing = false;
+let hwCurrentStroke = null;
+let hwRectCache = null;
+let hwFilt = null;
+let hwRawPrev = null;
+let hwPress = 0.5;
+let hwVel = 0;
+let hwRafId = 0;
+let hwPredictedPts = [];
+let hwEraserOn = false;
+let hwErased = false;
+let hwColorValue = '#1e293b';
+let hwWidthValue = 1.5;
+try { const sw = parseFloat(localStorage.getItem(WIDTH_KEY) || ''); if (sw) hwWidthValue = sw; } catch (e) {}
+
+function hwRequestDraw() {
+    if (hwRafId) return;
+    hwRafId = requestAnimationFrame(() => { hwRafId = 0; redrawTegakiActive(); });
+}
+function hwPos(e) {
+    const canvas = document.getElementById('tegakiCanvas');
+    const r = hwRectCache || canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+function hwRound(v) { return Math.round(v * 10000) / 10000; }
+function hwRound2(v) { return Math.round(v * 100) / 100; }
+function hwSegEnd(a, b, W, H) {
+    const dx = (b[0] - a[0]) * W;
+    const dy = (b[1] - a[1]) * H;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    let t = d / 24;
+    if (t < 0.15) t = 0.15;
+    if (t > 1) t = 1;
+    return [a[0] + (b[0] - a[0]) * 0.5 * t, a[1] + (b[1] - a[1]) * 0.5 * t];
+}
+function hwPointRadius(st, i, cum, total, W) {
+    const pt = st.pts[i];
+    const p = (pt.length > 2 && typeof pt[2] === 'number') ? pt[2] : 0.5;
+    let f = 0.3 + 0.8 * p;
+    const taperLen = Math.min(14, Math.max(4, st.w * W * 2));
+    const ts = Math.min(1, cum / taperLen);
+    const te = Math.min(1, (total - cum) / taperLen);
+    f *= 0.2 + 0.8 * Math.min(ts, te);
+    return Math.max(0.6, (st.w * W) / 2 * f);
+}
+function hwFillStroke(ctx, st, canvas) {
+    const W = canvas.width, H = canvas.height;
+    const pts = st.pts;
+    const P = pts.map(pt => [pt[0] * W, pt[1] * H]);
+    ctx.fillStyle = st.c || '#1e293b';
+    if (P.length === 1) {
+        const r = Math.max(1, (st.w * W) / 2 * 0.55);
+        ctx.beginPath();
+        ctx.arc(P[0][0], P[0][1], r, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+    const cum = [0];
+    for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const total = cum[cum.length - 1];
+    let R = pts.map((pt, i) => hwPointRadius(st, i, cum[i], total, W));
+    R = R.map((r, i) => {
+        const a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)];
+        return (a + r * 2 + b) / 4;
+    });
+    const left = [], right = [];
+    let prevDir = [1, 0], startDir = [1, 0], endDir = [1, 0];
+    for (let i = 0; i < P.length; i++) {
+        const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+        let dx = b[0] - a[0], dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) { dx = prevDir[0]; dy = prevDir[1]; } else { dx /= len; dy /= len; prevDir = [dx, dy]; }
+        if (i === 0) startDir = [dx, dy];
+        endDir = [dx, dy];
+        left.push([P[i][0] + (-dy) * R[i], P[i][1] + dx * R[i]]);
+        right.push([P[i][0] - (-dy) * R[i], P[i][1] - dx * R[i]]);
+    }
+    const n = P.length;
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (let i = 1; i < n; i++) ctx.lineTo(left[i][0], left[i][1]);
+    ctx.quadraticCurveTo(P[n - 1][0] + endDir[0] * R[n - 1], P[n - 1][1] + endDir[1] * R[n - 1], right[n - 1][0], right[n - 1][1]);
+    for (let i = n - 2; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.quadraticCurveTo(P[0][0] - startDir[0] * R[0], P[0][1] - startDir[1] * R[0], left[0][0], left[0][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = st.c || '#1e293b';
+    ctx.lineWidth = 1;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+}
+function redrawTegaki() {
+    const canvas = document.getElementById('tegakiCanvas');
+    if (!canvas || !canvas.width || !canvas.height) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    tegakiStrokes.forEach(st => {
+        if (hwDrawing && st === hwCurrentStroke) return;
+        drawStrokeOn(ctx, st, canvas);
+    });
+}
+function redrawTegakiActive() {
+    const ac = document.getElementById('tegakiActiveCanvas');
+    if (!ac || !ac.width || !ac.height) return;
+    const ctx = ac.getContext('2d', { desynchronized: true });
+    if (!ctx) return;
+    ctx.clearRect(0, 0, ac.width, ac.height);
+    const st = hwCurrentStroke;
+    if (!st || !hwDrawing || !Array.isArray(st.pts) || !st.pts.length) return;
+    if (st.v === 2) {
+        const pts = (hwPredictedPts && hwPredictedPts.length) ? st.pts.concat(hwPredictedPts) : st.pts;
+        hwFillStroke(ctx, { c: st.c, w: st.w, v: 2, pts: pts }, ac);
+    }
+}
+function sizeTegakiCanvases() {
+    const canvas = document.getElementById('tegakiCanvas');
+    const ac = document.getElementById('tegakiActiveCanvas');
+    if (!canvas) return;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    if (ac) { ac.width = Math.round(w * dpr); ac.height = Math.round(h * dpr); }
+    redrawTegaki();
+    redrawTegakiActive();
+}
+function hwEraseAt(p) {
+    const before = tegakiStrokes.length;
+    const r2 = 0.02 * 0.02;
+    tegakiStrokes = tegakiStrokes.filter(st => !(st.pts || []).some(pt => {
+        const dx = pt[0] - p[0];
+        const dy = pt[1] - p[1];
+        return dx * dx + dy * dy < r2;
+    }));
+    if (currentMemo) currentMemo.strokes = tegakiStrokes;
+    if (tegakiStrokes.length !== before) { hwErased = true; redrawTegaki(); }
+}
+
+// ----- ストロークの開始・継続・終了（ポインタ処理からもテストからも呼べるよう分離） -----
+function beginStroke(p, pressure) {
+    const canvas = document.getElementById('tegakiCanvas');
+    const p0 = (typeof pressure === 'number' && pressure > 0) ? pressure : 0.5;
+    hwDrawing = true;
+    hwErased = false;
+    hwFilt = p.slice();
+    hwRawPrev = p.slice();
+    hwPress = p0;
+    hwVel = 0;
+    hwPredictedPts = [];
+    hwCurrentStroke = { c: hwColorValue, w: hwWidthValue / (canvas.clientWidth || 1), v: 2, pts: [[hwRound(p[0]), hwRound(p[1]), hwRound2(p0)]] };
+    tegakiStrokes.push(hwCurrentStroke);
+    hwRequestDraw();
+}
+function extendStroke(p, pressure, rectW, rectH) {
+    if (!hwCurrentStroke || !hwFilt || !hwRawPrev) return;
+    const Wc = rectW || 1, Hc = rectH || 1;
+    const dxPx = (p[0] - hwRawPrev[0]) * Wc;
+    const dyPx = (p[1] - hwRawPrev[1]) * Hc;
+    const distPx = Math.sqrt(dxPx * dxPx + dyPx * dyPx);
+    hwVel = hwVel * 0.6 + distPx * 0.4;
+    let pRaw;
+    if (typeof pressure === 'number' && pressure > 0) pRaw = pressure;
+    else { pRaw = 1.15 - hwVel / 16; if (pRaw < 0.15) pRaw = 0.15; if (pRaw > 1) pRaw = 1; }
+    hwPress = hwPress + (pRaw - hwPress) * 0.5;
+    const alpha = Math.min(1, 0.62 + distPx * 0.03);
+    hwFilt = [hwFilt[0] + (p[0] - hwFilt[0]) * alpha, hwFilt[1] + (p[1] - hwFilt[1]) * alpha];
+    hwRawPrev = p;
+    const pts = hwCurrentStroke.pts;
+    const last = pts[pts.length - 1];
+    const ddx = hwFilt[0] - last[0];
+    const ddy = hwFilt[1] - last[1];
+    if (ddx * ddx + ddy * ddy < 0.0008 * 0.0008) return;
+    pts.push([hwRound(hwFilt[0]), hwRound(hwFilt[1]), hwRound2(hwPress)]);
+}
+function finishStroke() {
+    if (!hwDrawing) return;
+    hwDrawing = false;
+    if (hwCurrentStroke && hwCurrentStroke.v === 2 && hwFilt) {
+        const pts = hwCurrentStroke.pts;
+        const last = pts[pts.length - 1];
+        const ddx = hwFilt[0] - last[0];
+        const ddy = hwFilt[1] - last[1];
+        if (ddx * ddx + ddy * ddy >= 0.0004 * 0.0004) pts.push([hwRound(hwFilt[0]), hwRound(hwFilt[1]), hwRound2(hwPress)]);
+    }
+    const wasEraser = hwEraserOn;
+    hwCurrentStroke = null;
+    hwFilt = null;
+    hwRawPrev = null;
+    hwRectCache = null;
+    hwPredictedPts = [];
+    redrawTegaki();
+    redrawTegakiActive();
+    if (!wasEraser || hwErased) saveCurrentMemo();
+    hwErased = false;
+}
+function undoStroke() {
+    if (hwDrawing) { hwDrawing = false; hwCurrentStroke = null; hwFilt = null; hwRawPrev = null; hwRectCache = null; hwPredictedPts = []; }
+    if (!tegakiStrokes.length) { redrawTegakiActive(); return; }
+    tegakiStrokes.pop();
+    if (currentMemo) currentMemo.strokes = tegakiStrokes;
+    redrawTegaki();
+    redrawTegakiActive();
+    saveCurrentMemo();
+}
+function clearStrokes() {
+    if (!tegakiStrokes.length) return;
+    if (!confirm('このメモの手書きを全部消しますか？')) return;
+    tegakiStrokes = [];
+    if (currentMemo) currentMemo.strokes = tegakiStrokes;
+    redrawTegaki();
+    redrawTegakiActive();
+    saveCurrentMemo();
+}
+
+// ----- ツールバーの状態 -----
+function refreshToolButtons() {
+    document.querySelectorAll('.tegaki-color-btn').forEach(b => {
+        b.classList.toggle('on', !hwEraserOn && b.dataset.color === hwColorValue);
+    });
+    document.querySelectorAll('.tegaki-width-btn').forEach(b => {
+        b.classList.toggle('on', parseFloat(b.dataset.w) === hwWidthValue);
+    });
+    const eraserBtn = document.getElementById('tegakiEraserBtn');
+    if (eraserBtn) eraserBtn.classList.toggle('on', hwEraserOn);
+}
+function setHwColor(color) {
+    hwColorValue = color;
+    hwEraserOn = false;
+    refreshToolButtons();
+}
+function setHwWidth(w) {
+    hwWidthValue = w;
+    try { localStorage.setItem(WIDTH_KEY, String(w)); } catch (e) {}
+    refreshToolButtons();
+}
+function toggleHwEraser() {
+    hwEraserOn = !hwEraserOn;
+    refreshToolButtons();
+}
+
+// ----- ポインタ入力（ペン・マウスで描画、指タッチはスクロール） -----
+(function initTegakiInput() {
+    const canvas = document.getElementById('tegakiCanvas');
+    if (!canvas) return;
+    let hwTouchId = null;
+    let hwTouchLast = null;
+    const hwScrollTarget = () => {
+        let el = canvas.parentElement;
+        while (el && el !== document.body) {
+            const cs = getComputedStyle(el);
+            if (/(auto|scroll)/.test(cs.overflowX + ' ' + cs.overflowY) && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)) return el;
+            el = el.parentElement;
+        }
+        return null;
+    };
+    canvas.addEventListener('pointerdown', e => {
+        if (!currentMemo) return;
+        if (e.pointerType === 'touch') {
+            if (hwTouchId === null) { hwTouchId = e.pointerId; hwTouchLast = [e.clientX, e.clientY]; }
+            return;
+        }
+        e.preventDefault();
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        hwRectCache = canvas.getBoundingClientRect();
+        const p = hwPos(e);
+        if (hwEraserOn) {
+            hwDrawing = true;
+            hwErased = false;
+            hwEraseAt(p);
+            return;
+        }
+        beginStroke(p, (e.pointerType === 'pen' && e.pressure > 0) ? e.pressure : 0);
+    });
+    canvas.addEventListener('pointermove', e => {
+        if (hwTouchId !== null && e.pointerId === hwTouchId && hwTouchLast) {
+            let rx = -(e.clientX - hwTouchLast[0]);
+            let ry = -(e.clientY - hwTouchLast[1]);
+            hwTouchLast = [e.clientX, e.clientY];
+            const t = hwScrollTarget();
+            if (t) {
+                const ox = t.scrollLeft; t.scrollLeft += rx; rx -= (t.scrollLeft - ox);
+                const oy = t.scrollTop; t.scrollTop += ry; ry -= (t.scrollTop - oy);
+            }
+            if (rx || ry) window.scrollBy(rx, ry);
+            return;
+        }
+        if (!hwDrawing || !currentMemo) return;
+        const Wc = hwRectCache ? hwRectCache.width : canvas.clientWidth;
+        const Hc = hwRectCache ? hwRectCache.height : canvas.clientHeight;
+        const evs = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+        const list = (evs && evs.length) ? evs : [e];
+        for (const ev of list) {
+            const p = hwPos(ev);
+            if (hwEraserOn) { hwEraseAt(p); continue; }
+            extendStroke(p, (ev.pointerType === 'pen' && ev.pressure > 0) ? ev.pressure : 0, Wc, Hc);
+        }
+        hwPredictedPts = [];
+        if (!hwEraserOn && hwCurrentStroke && hwFilt && typeof e.getPredictedEvents === 'function') {
+            try {
+                const preds = e.getPredictedEvents() || [];
+                let f = hwFilt, rp = hwRawPrev, pr = hwPress, v = hwVel;
+                let lastP = hwCurrentStroke.pts[hwCurrentStroke.pts.length - 1];
+                const tmp = [];
+                for (const pev of preds) {
+                    const pp = hwPos(pev);
+                    const dxPx = (pp[0] - rp[0]) * Wc;
+                    const dyPx = (pp[1] - rp[1]) * Hc;
+                    const distPx = Math.sqrt(dxPx * dxPx + dyPx * dyPx);
+                    v = v * 0.6 + distPx * 0.4;
+                    let pRaw;
+                    if (pev.pointerType === 'pen' && pev.pressure > 0) pRaw = pev.pressure;
+                    else { pRaw = 1.15 - v / 16; if (pRaw < 0.15) pRaw = 0.15; if (pRaw > 1) pRaw = 1; }
+                    pr = pr + (pRaw - pr) * 0.5;
+                    const alpha = Math.min(1, 0.62 + distPx * 0.03);
+                    f = [f[0] + (pp[0] - f[0]) * alpha, f[1] + (pp[1] - f[1]) * alpha];
+                    rp = pp;
+                    const ddx = f[0] - lastP[0];
+                    const ddy = f[1] - lastP[1];
+                    if (ddx * ddx + ddy * ddy < 0.0008 * 0.0008) continue;
+                    const np = [hwRound(f[0]), hwRound(f[1]), hwRound2(pr)];
+                    tmp.push(np);
+                    lastP = np;
+                    if (tmp.length >= 8) break;
+                }
+                hwPredictedPts = tmp;
+            } catch (err) { hwPredictedPts = []; }
+        }
+        if (!hwEraserOn) hwRequestDraw();
+    });
+    const touchEnd = e => { if (e.pointerId === hwTouchId) { hwTouchId = null; hwTouchLast = null; } };
+    canvas.addEventListener('pointerup', touchEnd);
+    canvas.addEventListener('pointercancel', touchEnd);
+    canvas.addEventListener('pointerup', () => finishStroke());
+    canvas.addEventListener('pointercancel', () => finishStroke());
+    window.addEventListener('resize', () => { if (currentMemo) sizeTegakiCanvases(); });
+})();
+
+// ---------- 初期化 ----------
+(function initApp() {
+    // URLパラメータ：?gas=<url>&token=<t> を接続設定として取り込む（School Assistからの連携用）
+    try {
+        const params = new URLSearchParams(location.search || '');
+        const gasUrl = params.get('gas');
+        if (gasUrl) saveConfig({ url: gasUrl, token: params.get('token') || '' });
+        const memoParam = params.get('memo');
+        if (memoParam) pendingOpenId = memoParam;
+    } catch (e) {}
+
+    memos = loadMemos();
+    sortMemos();
+    renderMemoList();
+    refreshToolButtons();
+    refreshSyncStatusIdle();
+
+    document.getElementById('newMemoBtn').addEventListener('click', () => {
+        const memo = createMemo();
+        sortMemos();
+        renderMemoList();
+        scheduleCloudSave(memo);
+        openMemo(memo.id);
+    });
+    document.getElementById('settingsBtn').addEventListener('click', openSettings);
+    document.getElementById('backBtn').addEventListener('click', closeMemo);
+    document.getElementById('memoTitleInput').addEventListener('input', ev => {
+        if (!currentMemo) return;
+        currentMemo.title = ev.target.value;
+        touchMemo(currentMemo);
+    });
+    document.querySelectorAll('.tegaki-color-btn').forEach(b => {
+        b.addEventListener('click', () => setHwColor(b.dataset.color));
+    });
+    document.querySelectorAll('.tegaki-width-btn').forEach(b => {
+        b.addEventListener('click', () => setHwWidth(parseFloat(b.dataset.w)));
+    });
+    document.getElementById('tegakiEraserBtn').addEventListener('click', toggleHwEraser);
+    document.getElementById('tegakiUndoBtn').addEventListener('click', undoStroke);
+    document.getElementById('tegakiClearBtn').addEventListener('click', clearStrokes);
+    document.getElementById('cfgSaveBtn').addEventListener('click', () => {
+        const url = document.getElementById('cfgUrl').value.trim();
+        const token = document.getElementById('cfgToken').value.trim();
+        saveConfig(url ? { url: url, token: token } : null);
+        closeSettings();
+        syncFromCloud();
+    });
+    document.getElementById('cfgClearBtn').addEventListener('click', () => {
+        saveConfig(null);
+        document.getElementById('cfgUrl').value = '';
+        document.getElementById('cfgToken').value = '';
+        refreshSyncStatusIdle();
+    });
+    document.getElementById('cfgCloseBtn').addEventListener('click', closeSettings);
+    document.getElementById('settingsModal').addEventListener('click', ev => {
+        if (ev.target && ev.target.id === 'settingsModal') closeSettings();
+    });
+
+    // ?memo=<id> のディープリンク（ローカルにあれば即開く。なければクラウド同期後に開く）
+    if (pendingOpenId) {
+        const target = memos.find(m => m.id === pendingOpenId);
+        if (target) { pendingOpenId = null; openMemo(target.id); }
+    }
+    syncFromCloud();
+})();
+</script>
+</body>
+</html>
